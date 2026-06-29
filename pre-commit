@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Git pre-commit hook: block commits containing sensitive data.
+
+Loads patterns from .sensitive-patterns (one regex per line, gitignored).
+Scans all staged file content for matches. Blocks the commit if any
+pattern is found.
+
+Install:
+    cp pre-commit .git/hooks/pre-commit
+    chmod +x .git/hooks/pre-commit
+    cp sensitive-patterns.example .sensitive-patterns
+    # Edit .sensitive-patterns with your actual patterns
+"""
+from __future__ import annotations
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def find_repo_root() -> Path:
+    result = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                           capture_output=True, text=True)
+    if result.returncode == 0:
+        return Path(result.stdout.strip())
+    return Path.cwd()
+
+
+REPO = find_repo_root()
+PATTERNS_FILE = REPO / ".sensitive-patterns"
+
+
+def load_patterns() -> list[re.Pattern]:
+    if not PATTERNS_FILE.exists():
+        return []
+    patterns = []
+    for line in PATTERNS_FILE.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            try:
+                patterns.append(re.compile(line, re.IGNORECASE))
+            except re.error:
+                print(f"WARNING: invalid regex in .sensitive-patterns: {line}")
+    return patterns
+
+
+def get_staged_diff() -> list[tuple[str, str]]:
+    """Return list of (filepath, staged_content) for all staged files."""
+    result = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+        capture_output=True, text=True
+    )
+    files = []
+    for f in result.stdout.splitlines():
+        f = f.strip()
+        if not f:
+            continue
+        content = subprocess.run(
+            ["git", "show", f":{f}"],
+            capture_output=True, text=True
+        )
+        if content.returncode == 0:
+            files.append((f, content.stdout))
+    return files
+
+
+BINARY_EXTENSIONS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".svg",
+    ".woff", ".woff2", ".ttf", ".eot", ".otf",
+    ".db", ".sqlite", ".sqlite3",
+    ".zip", ".tar", ".gz", ".bz2", ".xz",
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx",
+    ".exe", ".dll", ".so", ".dylib",
+    ".pyc", ".pyo", ".class",
+}
+
+
+def main() -> int:
+    patterns = load_patterns()
+    if not patterns:
+        return 0
+
+    staged = get_staged_diff()
+    violations = []
+
+    for filepath, content in staged:
+        if Path(filepath).suffix.lower() in BINARY_EXTENSIONS:
+            continue
+        for i, line in enumerate(content.splitlines(), 1):
+            for pattern in patterns:
+                if pattern.search(line):
+                    violations.append(
+                        f"  {filepath}:{i} matches /{pattern.pattern}/"
+                    )
+
+    if violations:
+        print("BLOCKED: Sensitive data detected in staged files:\n")
+        for v in violations[:20]:
+            print(v)
+        if len(violations) > 20:
+            print(f"  ... and {len(violations) - 20} more")
+        print(f"\nPatterns loaded from: {PATTERNS_FILE}")
+        print("Fix the files or update .sensitive-patterns, then retry.")
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

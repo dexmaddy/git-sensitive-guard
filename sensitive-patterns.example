@@ -1,0 +1,17 @@
+# Sensitive data patterns — one regex per line, case-insensitive.
+# Copy this file to .sensitive-patterns and add YOUR patterns.
+# .sensitive-patterns is gitignored — your patterns never leave your machine.
+#
+# What to add:
+#   - Your username, full name, email
+#   - Internal domains (corp.example.com, internal.example.com)
+#   - Project codenames or internal tool names
+#   - API endpoint patterns that reveal infrastructure
+#   - Customer names, case numbers, ticket IDs
+#   - Absolute paths that reveal your directory structure
+#
+# Examples:
+your-username
+your-name@example\.com
+\.internal\.example\.com
+secret-project-name
